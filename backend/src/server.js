@@ -1,0 +1,24 @@
+require("dotenv").config();
+const express = require("express");
+const connectDB = require("./config/db");
+const tenantRoutes = require("./routes/tenantRoutes");
+const app = express();
+const PORT = process.env.PORT || 3000;
+const MONGO_URI = process.env.MONGO_URI;
+
+app.use(express.json());
+app.get("/", (req, res) => {
+    res.json({ message: "TenantOS server is running" });
+});
+app.use("/api/tenants", tenantRoutes);
+
+connectDB(MONGO_URI)
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(`Server is running on port ${PORT}`);
+        });
+    })
+    .catch((err) => {
+        console.error("Error connecting to MongoDB:", err);
+        process.exit(1); 
+    });
