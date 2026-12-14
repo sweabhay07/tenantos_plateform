@@ -1,0 +1,27 @@
+name: Auto Sync abhay-dev to main
+
+on:
+  push:
+    branches:
+      - abhay-dev
+
+permissions:
+  contents: write
+
+jobs:
+  sync-to-main:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge abhay-dev into main
+        run: |
+          git config user.name "Abhay Gaur"
+          git config user.email "student2025abhay@gmail.com"
+          git fetch origin main
+          git checkout main
+          git merge origin/abhay-dev --no-edit
+          git push origin main
