@@ -1,32 +1,35 @@
 const Tenant = require("../models/Tenant");
-function getSubdomain(req) {
-    const host = (req.headers["x-tenant-host"] || req.headers.host|| "")
-    .split(":")[0]
-    .toLowerCase()
-    .trim();
-    const parts = host.split(".");
-    if (parts.length === 2&& parts[1]==="localhost") {
-        return parts[0]==="localhost" ||parts[0]==="www" ? null : parts[0];
-    }if (parts.length >=3) {
-        return parts[0]==="www"?null:parts[0];
+
+async function resolveTenant(req, res, next) {
+  try {
+    const headerSubdomain = req.headers["x-tenant-subdomain"];
+    const hostHeader = (req.headers.host || "").split(":")[0].toLowerCase();
+    const hostParts = hostHeader.split(".");
+
+    let subdomain = headerSubdomain ? headerSubdomain.trim().toLowerCase() : null;
+
+    if (!subdomain) {
+      if (hostHeader.endsWith("localhost") && hostParts.length > 1 && hostParts[0] !== "www") {
+        subdomain = hostParts[0];
+      } else if (!hostHeader.endsWith("localhost") && hostParts.length > 2 && hostParts[0] !== "www") {
+        subdomain = hostParts[0];
+      }
     }
 
-        return null;
+    if (!subdomain) {
+      return res.status(400).json({ error: "Subdomain not found in request" });
     }
-    async function resolveTenant(req, res, next) {
-        try{
-            const subdomain = getSubdomain(req);
-            if (!subdomain) {
-                return res.status(400).json({error:"Subdomain not found in request"});
-            }
-            const tenant = await Tenant.findOne({subdomain:subdomain});
-            if (!tenant) {
-                return res.status(404).json({error:"Tenant not found"});
-            }
-            req.tenant = tenant;
-            next(); 
-        }catch (error) {
-            next(error);
-        }
+
+    const tenant = await Tenant.findOne({ subdomain });
+    if (!tenant) {
+      return res.status(404).json({ error: `Tenant '${subdomain}' not found` });
     }
-    module.exports = resolveTenant;
+
+    req.tenant = tenant;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = resolveTenant;
