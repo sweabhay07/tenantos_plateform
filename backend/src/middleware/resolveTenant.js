@@ -1,4 +1,5 @@
 const Tenant = require("../models/Tenant");
+const { getTenantDb, sanitizeDbName } = require("../config/tenantDbManager");
 
 async function resolveTenant(req, res, next) {
   try {
@@ -26,6 +27,8 @@ async function resolveTenant(req, res, next) {
     }
 
     req.tenant = tenant;
+    req.tenantDbName = sanitizeDbName(tenant.subdomain);
+    req.tenantDb = getTenantDb(tenant.subdomain);
     next();
   } catch (err) {
     next(err);
