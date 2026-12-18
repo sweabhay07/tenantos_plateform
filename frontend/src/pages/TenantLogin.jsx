@@ -1,35 +1,11 @@
-import { useEffect, useState } from "react";
-import { getSubdomain } from "../utils/getSubdomain";
-
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:3000";
+import { useState } from "react";
+import { useTenant } from "../context/TenantContext";
+import UnknownTenant from "./UnknownTenant";
 
 export default function TenantLogin() {
-  const subdomain = getSubdomain();
-  const [tenant, setTenant] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { subdomain, tenant, loading, error } = useTenant();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-
-  useEffect(() => {
-    if (!subdomain) {
-      setLoading(false);
-      return;
-    }
-
-    fetch(`${API_BASE}/api/tenants/current`, {
-      headers: {
-        "x-tenant-subdomain": subdomain,
-      },
-    })
-      .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || "Tenant not found");
-        setTenant(data.tenant || data);
-      })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [subdomain]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -41,15 +17,13 @@ export default function TenantLogin() {
       <div style={styles.wrapper}>
         <div style={styles.card}>
           <h1 style={styles.title}>TenantOS Platform</h1>
-          <p style={styles.subtitle}>
-            Open a workspace subdomain to sign in:
-          </p>
+          <p style={styles.subtitle}>Open a workspace subdomain to sign in:</p>
           <div style={styles.links}>
             <a href="http://company-a.localhost:5173" style={styles.link}>
-              company-a.localhost:5173
+              company-a.localhost:5173 (Blue Theme)
             </a>
             <a href="http://company-b.localhost:5173" style={styles.link}>
-              company-b.localhost:5173
+              company-b.localhost:5173 (Green Theme)
             </a>
           </div>
         </div>
@@ -66,24 +40,27 @@ export default function TenantLogin() {
   }
 
   if (error) {
-    return (
-      <div style={styles.wrapper}>
-        <div style={styles.card}>
-          <h2 style={{ ...styles.title, color: "#dc2626" }}>Workspace Not Found</h2>
-          <p style={styles.subtitle}>
-            Subdomain <strong>{subdomain}</strong> is not registered in TenantOS.
-          </p>
-        </div>
-      </div>
-    );
+    return <UnknownTenant subdomain={subdomain} />;
   }
+
+  const primaryColor = tenant?.branding?.primaryColor || "var(--tenant-primary, #2563eb)";
+  const accentColor = tenant?.branding?.accentColor || "var(--tenant-accent, #e0e7ff)";
+  const tagline = tenant?.branding?.tagline || "Sign in to your isolated tenant workspace";
 
   return (
     <div style={styles.wrapper}>
-      <div style={styles.card}>
-        <span style={styles.badge}>{tenant?.subdomain || subdomain}.tenantos.app</span>
+      <div style={{ ...styles.card, borderTop: `4px solid ${primaryColor}` }}>
+        <span
+          style={{
+            ...styles.badge,
+            backgroundColor: accentColor,
+            color: primaryColor,
+          }}
+        >
+          {tenant?.subdomain || subdomain}.tenantos.app
+        </span>
         <h1 style={styles.title}>{tenant?.name || subdomain.toUpperCase()}</h1>
-        <p style={styles.subtitle}>Sign in to your isolated tenant workspace</p>
+        <p style={styles.subtitle}>{tagline}</p>
 
         <form onSubmit={handleSubmit} style={styles.form}>
           <input
@@ -102,7 +79,7 @@ export default function TenantLogin() {
             required
             style={styles.input}
           />
-          <button type="submit" style={styles.button}>
+          <button type="submit" style={{ ...styles.button, backgroundColor: primaryColor }}>
             Continue to Workspace
           </button>
         </form>
@@ -133,8 +110,6 @@ const styles = {
     display: "inline-block",
     padding: "4px 10px",
     borderRadius: "999px",
-    backgroundColor: "#e0e7ff",
-    color: "#3730a3",
     fontSize: "12px",
     fontWeight: 600,
     marginBottom: "12px",
@@ -164,7 +139,6 @@ const styles = {
     padding: "11px",
     borderRadius: "8px",
     border: "none",
-    backgroundColor: "#2563eb",
     color: "#ffffff",
     fontSize: "14px",
     fontWeight: 600,
