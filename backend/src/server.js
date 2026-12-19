@@ -3,6 +3,7 @@ const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");
 const tenantRoutes = require("./routes/tenantRoutes");
+const authRoutes = require("./routes/authRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -21,6 +22,7 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api/tenants", tenantRoutes);
+app.use("/api/auth", authRoutes);
 
 connectDB(MONGO_URI)
   .then(() => {
