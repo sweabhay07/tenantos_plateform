@@ -1,0 +1,6 @@
+*, *::before, *::after { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif !important; }
+html, body, #root { margin: 0; padding: 0; min-height: 100vh; background: #14161a !important; color: #f4f4f5; -webkit-font-smoothing: antialiased; }
+.brand-sheen { background: linear-gradient(90deg, #9ca3af, #ffffff, #9ca3af); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ws-card { transition: all 0.2s ease; }
+.ws-card:hover { transform: translateY(-2px); border-color: #facc15 !important; background: #1f2228 !important; }
+input:focus { border-color: #facc15 !important; outline: none; }
