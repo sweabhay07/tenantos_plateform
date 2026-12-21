@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTenant } from "../context/TenantContext";
 import UnknownTenant from "./UnknownTenant";
+import TenantDashboard from "./TenantDashboard";
 
 export default function TenantLogin() {
   const { subdomain, tenant, loading, error } = useTenant();
@@ -8,7 +9,8 @@ export default function TenantLogin() {
   const [password, setPassword] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [loggedUser, setLoggedUser] = useState(null);
+  const [loggedUser, setLoggedUser] = useState(() => { try { return localStorage.getItem("tenantos_token") ? JSON.parse(localStorage.getItem("tenantos_user") || "null") : null; } catch { return null; } });
+  const handleLogout = () => { localStorage.removeItem("tenantos_token"); localStorage.removeItem("tenantos_user"); setLoggedUser(null); };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -69,6 +71,7 @@ export default function TenantLogin() {
 
   if (loading) return <div style={s.authPage}><p style={s.muted}>Resolving {subdomain}...</p></div>;
   if (error) return <UnknownTenant subdomain={subdomain} />;
+  if (loggedUser) return <TenantDashboard tenant={tenant} subdomain={subdomain} user={loggedUser} onLogout={handleLogout} />;
   const color = tenant?.branding?.primaryColor || "#e4e4e7";
   const tagline = tenant?.branding?.tagline || "Sign in to your isolated workspace";
   const dbName = `tenant_${(tenant?.subdomain || subdomain).replace(/[^a-z0-9_]/gi, "_")}`;
