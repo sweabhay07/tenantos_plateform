@@ -48,9 +48,11 @@ router.post("/seed", async (req, res, next) => {
 });
 
 router.get("/current", resolveTenant, (req, res) => {
+  const raw = req.tenant?.toObject ? req.tenant.toObject() : req.tenant;
+  const { dbUri, ...safeTenant } = raw || {};
   res.json({
     success: true,
-    tenant: req.tenant,
+    tenant: safeTenant,
     dbName: req.tenantDbName,
   });
 });
