@@ -1,15 +1,23 @@
-# TenantOS Platform
+# TenantOS — Multi-Tenant SaaS Platform
 
-Multi-tenant B2B SaaS platform featuring wildcard subdomain routing, tenant-isolated backend resolution, and workspace-specific authentication UI.
+Subdomain-based multi-tenant SaaS application with strict MongoDB database isolation (`useDb()`) and JWT workspace scoping.
 
-## Week 1 Completed Deliverables
-- Tenant Registry (backend/src/models/Tenant.js): Stores tenant metadata (subdomain, name, dbUri, isActive) in MongoDB.
-- Tenant Resolution Middleware (backend/src/middleware/resolveTenant.js): Resolves active tenants dynamically via Host wildcard subdomains or x-tenant-subdomain headers.
-- Tenant APIs (backend/src/routes/tenantRoutes.js): POST /api/tenants/seed and GET /api/tenants/current.
-- Wildcard Frontend (frontend/src): Extracts subdomains via getSubdomain.js, renders workspace-specific login screens (TenantLogin.jsx), and handles invalid subdomains (UnknownTenant.jsx).
+## Stack
+- **Backend:** Node.js, Express.js, MongoDB (Mongoose), JWT
+- **Frontend:** React (Vite), dark workspace UI (`#14161a`)
 
-## Local Setup & Wildcard Testing
-1. Backend: cd backend && npm install && node src/server.js
-2. Seed Tenants: curl -X POST http://localhost:3000/api/tenants/seed
-3. Frontend: cd frontend && npm install && npm run dev
-4. Open [http://company-a.localhost:5173](http://company-a.localhost:5173) and [http://company-b.localhost:5173](http://company-b.localhost:5173) in your browser.
+## Core Architecture
+- **Subdomain Resolution:** Resolves tenant from `x-tenant-subdomain` / host (`company-a.localhost:5173`, `company-b.localhost:5173`).
+- **Database Isolation:** Each tenant runs on an isolated database (`tenant_<subdomain>`) via `req.tenantDb`.
+- **Security:** `dbUri` omitted from public `/api/tenants/current` responses; JWT payload enforces `subdomain` match on protected routes.
+
+## API Endpoints
+- `GET /api/tenants/current` — Safe tenant metadata & branding (no `dbUri`)
+- `POST /api/tenants/seed` — Seed demo workspaces (`company-a`, `company-b`)
+- `POST /api/auth/register` | `POST /api/auth/login` | `GET /api/auth/me`
+- `GET /api/tasks` | `POST /api/tasks` | `PATCH /api/tasks/:id` | `DELETE /api/tasks/:id`
+
+## Mid-Review Demo Flow (27–30 Dec)
+1. Open `company-a.localhost:5173`, sign in, and create a task.
+2. Open `company-b.localhost:5173`, sign in, and verify `company-a` tasks are not visible.
+3. Verify `unknown.localhost:5173` renders the unknown tenant fallback.
