@@ -22,6 +22,7 @@ app.get("/", (req, res) => {
   res.json({ message: "TenantOS server is running" });
 });
 
+app.get("/api/health", (req, res) => res.json({ status: "ok", service: "TenantOS", uptime: process.uptime() }));
 app.use("/api/tenants", tenantRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/tasks", taskRoutes);
