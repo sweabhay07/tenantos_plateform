@@ -11,7 +11,7 @@ export default function TenantDashboard({ tenant, subdomain, user, onLogout }) {
 
   const loadTasks = async () => {
     try {
-      const res = await fetch("/api/tasks", { headers });
+      const res = await fetch("http://localhost:3000/api/tasks", { headers });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load tasks");
       setTasks(data.tasks || []);
@@ -24,7 +24,7 @@ export default function TenantDashboard({ tenant, subdomain, user, onLogout }) {
     e.preventDefault();
     if (!title.trim()) return;
     setErr("");
-    const res = await fetch("/api/tasks", { method: "POST", headers, body: JSON.stringify({ title }) });
+    const res = await fetch("http://localhost:3000/api/tasks", { method: "POST", headers, body: JSON.stringify({ title }) });
     const data = await res.json();
     if (res.ok && data.task) { setTasks((prev) => [data.task, ...prev]); setTitle(""); }
     else setErr(data.error || "Could not add task");
@@ -32,13 +32,13 @@ export default function TenantDashboard({ tenant, subdomain, user, onLogout }) {
 
   const toggleTask = async (task) => {
     const next = task.status === "done" ? "todo" : "done";
-    const res = await fetch(`/api/tasks/${task._id}`, { method: "PATCH", headers, body: JSON.stringify({ status: next }) });
+    const res = await fetch(`http://localhost:3000/api/tasks/${task._id}`, { method: "PATCH", headers, body: JSON.stringify({ status: next }) });
     const data = await res.json();
     if (res.ok && data.task) setTasks((prev) => prev.map((t) => (t._id === task._id ? data.task : t)));
   };
 
   const delTask = async (id) => {
-    const res = await fetch(`/api/tasks/${id}`, { method: "DELETE", headers });
+    const res = await fetch(`http://localhost:3000/api/tasks/${id}`, { method: "DELETE", headers });
     if (res.ok) setTasks((prev) => prev.filter((t) => t._id !== id));
   };
 

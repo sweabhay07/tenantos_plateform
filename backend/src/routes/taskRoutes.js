@@ -4,7 +4,7 @@ const resolveTenant = require("../middleware/resolveTenant");
 const { getTaskModel } = require("../models/Task");
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_me";
+const JWT_SECRET = process.env.JWT_SECRET || "tenantos_dev_secret_key_change_in_prod";
 
 function requireTenantAuth(req, res, next) {
   const authHeader = req.headers.authorization || "";
