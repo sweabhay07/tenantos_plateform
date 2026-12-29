@@ -5,27 +5,33 @@ const connectDB = require("./config/db");
 const tenantRoutes = require("./routes/tenantRoutes");
 const authRoutes = require("./routes/authRoutes");
 const taskRoutes = require("./routes/taskRoutes");
+const teamRoutes = require("./routes/teamRoutes");
+const timeRoutes = require("./routes/timeRoutes");
+const billingRoutes = require("./routes/billingRoutes");
+const activityRoutes = require("./routes/activityRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const MONGO_URI = process.env.MONGO_URI;
 
-app.use(
-  cors({
-    origin: true,
-    credentials: true,
-  })
-);
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
 app.get("/", (req, res) => {
   res.json({ message: "TenantOS server is running" });
 });
 
-app.get("/api/health", (req, res) => res.json({ status: "ok", service: "TenantOS", uptime: process.uptime() }));
+app.get("/api/health", (req, res) =>
+  res.json({ status: "ok", service: "TenantOS", uptime: process.uptime() })
+);
+
 app.use("/api/tenants", tenantRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/tasks", taskRoutes);
+app.use("/api/team", teamRoutes);
+app.use("/api/time", timeRoutes);
+app.use("/api/billing", billingRoutes);
+app.use("/api/activity", activityRoutes);
 
 connectDB(MONGO_URI)
   .then(() => {
