@@ -1,355 +1,619 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:3000";
+const FIELDS = ["AI", "ML", "Database", "Web Dev", "Backend", "System Design"];
 
-export default function AdminPortal({ tenant, subdomain, user, onLogout }) {
-  const accent = tenant?.branding?.primaryColor || "#facc15";
-  const token = localStorage.getItem("tenantos_token") || "";
-  const headers = {
-    "Content-Type": "application/json",
-    "x-tenant-subdomain": subdomain,
-    Authorization: `Bearer ${token}`,
-  };
+const NAV_ITEMS = [
+  { key: "report", label: "Employees & Work Report" },
+  { key: "hours", label: "All Work Hours" },
+  { key: "teams", label: "Team & Roles" },
+  { key: "recruitment", label: "Recruitment" },
+  { key: "billing", label: "Billing & Payments" },
+];
 
-  const [tab, setTab] = useState("activity");
-  const [notice, setNotice] = useState("");
-  const [logs, setLogs] = useState([]);
-  const [members, setMembers] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [teamEntries, setTeamEntries] = useState([]);
-  const [billing, setBilling] = useState(null);
+function loadRazorpayScript() {
+  return new Promise((resolve) => {
+    if (window.Razorpay) return resolve(true);
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
-  const [newName, setNewName] = useState("");
-  const [newEmail, setNewEmail] = useState("");
-  const [newPass, setNewPass] = useState("");
-  const [newRole, setNewRole] = useState("Manager");
-  const [payMethod, setPayMethod] = useState("UPI");
-  const [paying, setPaying] = useState(false);
+export default function AdminPortal({ company, user, onLogout, onSwitchWorkspace }) {
+  const [tab, setTab] = useState("report");
+  const [selectedField, setSelectedField] = useState("AI");
+  const [fieldSearch, setFieldSearch] = useState("");
+  const [overview, setOverview] = useState({
+    company: null,
+    managers: [],
+    employees: [],
+    sections: {
+      team_and_roles: { teams: [] },
+      recruitment: { openRoles: [] },
+      billing_payments: { history: [], monthlyAmount: 2499 },
+    },
+  });
+  const [loading, setLoading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
-  const flash = (msg) => {
-    setNotice(msg);
-    setTimeout(() => setNotice(""), 3500);
-  };
+  // Payment draft (populated by Pay button or subscription)
+  const [paymentDraft, setPaymentDraft] = useState({
+    recipientType: "subscription",
+    recipientName: company?.companyName || "Workspace Subscription",
+    recipientEmail: "",
+    amountInInr: 2499,
+  });
 
-  const loadAll = async () => {
+  // Recruitment form
+  const [jobTitle, setJobTitle] = useState("");
+  const [jobField, setJobField] = useState("Backend");
+  const [jobOpenings, setJobOpenings] = useState(1);
+
+  // Team & Roles form
+  const [projectName, setProjectName] = useState("");
+  const [teamLead, setTeamLead] = useState("");
+  const [gitRepo, setGitRepo] = useState("");
+  const [dailyReport, setDailyReport] = useState("");
+
+  const subdomain = company?.subdomain || sessionStorage.getItem("tenantos_tenant") || "";
+  const token = sessionStorage.getItem("tenantos_token") || "";
+
+  async function fetchOverview(fieldFilter = selectedField) {
+    setLoading(true);
+    setErrorMsg("");
     try {
-      const [aRes, mRes, tRes, tmRes, bRes] = await Promise.all([
-        fetch(`${API_BASE}/api/activity`, { headers }),
-        fetch(`${API_BASE}/api/team`, { headers }),
-        fetch(`${API_BASE}/api/tasks`, { headers }),
-        fetch(`${API_BASE}/api/time/team`, { headers }),
-        fetch(`${API_BASE}/api/billing/summary`, { headers }),
-      ]);
-      if (aRes.ok) setLogs((await aRes.json()).logs || []);
-      if (mRes.ok) setMembers((await mRes.json()).users || []);
-      if (tRes.ok) {
-        const d = await tRes.json();
-        setTasks(d.tasks || d || []);
-      }
-      if (tmRes.ok) setTeamEntries((await tmRes.json()).entries || []);
-      if (bRes.ok) setBilling(await bRes.json());
-    } catch {}
-  };
+      const q = fieldFilter ? `?field=${encodeURIComponent(fieldFilter)}` : "";
+      const res = await fetch(`${API_BASE}/api/admin/hub/overview${q}`, {
+        headers: {
+          Authorization: token ? `Bearer ${token}` : "",
+          "x-tenant-subdomain": subdomain,
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || "Failed to fetch admin data");
+      setOverview(data);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    loadAll();
-  }, [subdomain]);
+    fetchOverview(selectedField);
+  }, [selectedField]);
 
-  const addMember = async (e) => {
-    e.preventDefault();
-    const res = await fetch(`${API_BASE}/api/team`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ name: newName, email: newEmail, password: newPass, role: newRole }),
+  const filteredFields = useMemo(
+    () => FIELDS.filter((f) => f.toLowerCase().includes(fieldSearch.trim().toLowerCase())),
+    [fieldSearch]
+  );
+
+  function handlePayClick(recipientType, person, fallbackAmount = 2499) {
+    const monthlyEstimate = person?.packageAmount
+      ? Math.max(1, Math.round(Number(person.packageAmount) / 12))
+      : fallbackAmount;
+    setPaymentDraft({
+      recipientType,
+      recipientName: person?.name || "Workspace Subscription",
+      recipientEmail: person?.email || "",
+      amountInInr: monthlyEstimate,
     });
-    const d = await res.json();
-    if (res.ok) {
-      setNewName("");
-      setNewEmail("");
-      setNewPass("");
-      flash(`${newRole} account created for ${d.credentials?.email}`);
-      loadAll();
-    } else {
-      flash(d.error || "Failed to add member");
-    }
-  };
+    setTab("billing");
+  }
 
-  const removeMember = async (id) => {
-    const res = await fetch(`${API_BASE}/api/team/${id}`, { method: "DELETE", headers });
-    if (res.ok) {
-      flash("Account removed");
-      loadAll();
-    }
-  };
+  async function handleRazorpayCheckout(e) {
+    e.preventDefault();
+    setStatusMsg("");
+    setErrorMsg("");
 
-  const handlePay = async () => {
-    setPaying(true);
+    const loaded = await loadRazorpayScript();
+    if (!loaded) {
+      setErrorMsg("Razorpay checkout script failed to load");
+      return;
+    }
+
     try {
-      const res = await fetch(`${API_BASE}/api/billing/pay`, {
+      const orderRes = await fetch(`${API_BASE}/api/admin/hub/billing/razorpay-order`, {
         method: "POST",
-        headers,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: token ? `Bearer ${token}` : "",
+          "x-tenant-subdomain": subdomain,
+        },
         body: JSON.stringify({
-          method: payMethod,
-          amount: billing?.plan?.price || 2499,
-          planName: billing?.plan?.name || "Pro Workspace",
+          amountInInr: Number(paymentDraft.amountInInr),
+          purpose: paymentDraft.recipientType,
+          recipientEmail: paymentDraft.recipientEmail,
         }),
       });
-      const d = await res.json();
-      flash(d.message || d.error || "Payment processed");
-      if (res.ok) loadAll();
-    } finally {
-      setPaying(false);
-    }
-  };
+      const orderData = await orderRes.json();
+      if (!orderRes.ok) throw new Error(orderData?.error || "Could not create Razorpay order");
 
-  const navItems = [
-    { id: "activity", label: "Activity Log" },
-    { id: "team", label: "Team & Roles" },
-    { id: "tasks", label: "All Tasks" },
-    { id: "time", label: "All Work Hours" },
-    { id: "billing", label: "Billing & Payments" },
-  ];
+      const rzp = new window.Razorpay({
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: overview.company?.companyName || company?.companyName || "TenantOS",
+        description: `${paymentDraft.recipientType} — ${paymentDraft.recipientName}`,
+        order_id: orderData.orderId,
+        handler: async (response) => {
+          const verifyRes = await fetch(`${API_BASE}/api/admin/hub/billing/verify`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: token ? `Bearer ${token}` : "",
+              "x-tenant-subdomain": subdomain,
+            },
+            body: JSON.stringify({
+              ...response,
+              recipientType: paymentDraft.recipientType,
+              recipientEmail: paymentDraft.recipientEmail,
+              amountInInr: Number(paymentDraft.amountInInr),
+            }),
+          });
+          const verifyData = await verifyRes.json();
+          if (!verifyRes.ok) throw new Error(verifyData?.error || "Signature verification failed");
+          setStatusMsg(`Payment verified: ${response.razorpay_payment_id}`);
+          fetchOverview(selectedField);
+        },
+      });
+      rzp.open();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleAddJob(e) {
+    e.preventDefault();
+    setErrorMsg("");
+    const res = await fetch(`${API_BASE}/api/admin/hub/recruitment`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: token ? `Bearer ${token}` : "",
+        "x-tenant-subdomain": subdomain,
+      },
+      body: JSON.stringify({
+        title: jobTitle,
+        field: jobField,
+        openings: Number(jobOpenings) || 1,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return setErrorMsg(data?.error || "Failed to add job");
+    setJobTitle("");
+    setJobOpenings(1);
+    setStatusMsg("Job opening saved to MongoDB");
+    fetchOverview(selectedField);
+  }
+
+  async function handleAddTeam(e) {
+    e.preventDefault();
+    setErrorMsg("");
+    const res = await fetch(`${API_BASE}/api/admin/hub/team-roles`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: token ? `Bearer ${token}` : "",
+        "x-tenant-subdomain": subdomain,
+      },
+      body: JSON.stringify({
+        project: projectName,
+        lead: teamLead,
+        gitRepo,
+        dailyReport,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) return setErrorMsg(data?.error || "Failed to save team");
+    setProjectName("");
+    setTeamLead("");
+    setGitRepo("");
+    setDailyReport("");
+    setStatusMsg("Team & repository report saved to MongoDB");
+    fetchOverview(selectedField);
+  }
+
+  const openRoles = overview.sections?.recruitment?.openRoles || [];
+  const teams = overview.sections?.team_and_roles?.teams || [];
+  const history = overview.sections?.billing_payments?.history || [];
 
   return (
-    <div style={s.page}>
-      <aside style={s.sidebar}>
+    <div className="min-h-screen w-full bg-black text-white flex">
+      <aside className="w-64 shrink-0 border-r border-zinc-800 bg-zinc-950 p-5 flex flex-col justify-between">
         <div>
-          <div style={s.brandRow}>
-            <span style={{ ...s.dot, backgroundColor: accent }} />
-            <span style={s.brandName}>{tenant?.name || subdomain}</span>
+          <div className="flex items-center gap-2 text-yellow-400 font-bold text-lg">
+            <span className="w-2.5 h-2.5 rounded-full bg-yellow-400" />
+            {overview.company?.companyName || company?.companyName || "Admin Hub"}
           </div>
-          <div style={s.portalBadge}>/admin · Admin Portal</div>
-          <div style={s.nav}>
-            {navItems.map((item) => (
+          <p className="text-xs text-zinc-400 mt-1">/admin · Admin Portal</p>
+
+          <nav className="mt-6 space-y-1.5">
+            {NAV_ITEMS.map((item) => (
               <button
-                key={item.id}
-                onClick={() => setTab(item.id)}
-                style={{
-                  ...s.navBtn,
-                  backgroundColor: tab === item.id ? accent : "transparent",
-                  color: tab === item.id ? "#000000" : "#d4d4d8",
-                }}
+                key={item.key}
+                type="button"
+                onClick={() => setTab(item.key)}
+                className={`w-full text-left px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${
+                  tab === item.key
+                    ? "bg-yellow-400 text-black font-semibold"
+                    : "text-zinc-300 hover:bg-zinc-900"
+                }`}
               >
                 {item.label}
               </button>
             ))}
-          </div>
+          </nav>
         </div>
-        <div style={s.sideFoot}>
-          <div style={s.userName}>{user?.name || user?.email}</div>
-          <div style={{ ...s.rolePill, color: accent }}>ADMIN</div>
-          <button onClick={onLogout} style={s.logoutBtn}>Logout</button>
-          <a href="http://localhost:5173" style={s.switchLink}>← Switch Workspace</a>
+
+        <div className="pt-4 border-t border-zinc-800 space-y-2">
+          <div className="text-xs text-zinc-400 truncate">{user?.name || user?.email || "Admin"}</div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full py-2 rounded-lg border border-zinc-700 text-xs hover:bg-zinc-900"
+          >
+            Logout
+          </button>
+          <button
+            type="button"
+            onClick={onSwitchWorkspace}
+            className="w-full py-2 rounded-lg text-xs text-yellow-300 hover:underline"
+          >
+            ← Switch Workspace
+          </button>
         </div>
       </aside>
 
-      <main style={s.main}>
-        {notice && <div style={{ ...s.notice, borderColor: accent }}>{notice}</div>}
+      <main className="flex-1 p-8 overflow-y-auto">
+        {statusMsg && (
+          <div className="mb-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300">
+            {statusMsg}
+          </div>
+        )}
+        {errorMsg && (
+          <div className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-sm text-red-300">
+            {errorMsg}
+          </div>
+        )}
 
-        {tab === "activity" && (
-          <section>
-            <div style={s.headRow}>
+        {tab === "report" && (
+          <div className="space-y-8">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h1 style={s.h1}>Activity Log</h1>
-                <p style={s.sub}>Poora record: kisne kab kya kiya.</p>
+                <h1 className="text-2xl font-bold">Employees & Work Report</h1>
+                <p className="text-sm text-zinc-400">Field-wise packages, payment history & Pay handoff</p>
               </div>
-              <button onClick={loadAll} style={s.ghostBtn}>Refresh</button>
-            </div>
-            <div style={s.list}>
-              {logs.length === 0 ? (
-                <div style={s.empty}>No activity recorded yet.</div>
-              ) : (
-                logs.map((l) => (
-                  <div key={l._id} style={s.item}>
-                    <div>
-                      <div style={s.itemTitle}>{l.actorName} ({l.actorRole}) — {l.details}</div>
-                      <div style={s.itemSub}>{l.actorEmail} · {new Date(l.createdAt).toLocaleString()}</div>
-                    </div>
-                    <span style={{ ...s.tag, color: accent }}>{l.action}</span>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
-        )}
-
-        {tab === "team" && (
-          <section>
-            <h1 style={s.h1}>Team &amp; Roles</h1>
-            <p style={s.sub}>Admin kisi bhi role ka account create ya delete kar sakta hai.</p>
-            <form onSubmit={addMember} style={s.cardGrid}>
-              <input style={s.input} placeholder="Full Name" value={newName} onChange={(e) => setNewName(e.target.value)} required />
-              <input style={s.input} type="email" placeholder="Work Email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required />
-              <input style={s.input} type="text" placeholder="Password (min 6)" value={newPass} onChange={(e) => setNewPass(e.target.value)} required />
-              <select style={s.input} value={newRole} onChange={(e) => setNewRole(e.target.value)}>
-                <option value="Manager">Manager</option>
-                <option value="Viewer">Employee</option>
-                <option value="Admin">Admin</option>
+              <select
+                value={selectedField}
+                onChange={(e) => setSelectedField(e.target.value)}
+                className="rounded-lg bg-zinc-950 border border-zinc-700 px-4 py-2 text-sm text-yellow-300"
+              >
+                {FIELDS.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
               </select>
-              <button type="submit" style={{ ...s.btn, backgroundColor: accent }}>+ Create Account</button>
+            </div>
+
+            <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <h2 className="text-lg font-semibold mb-3">Employees ({selectedField})</h2>
+              {loading ? (
+                <p className="text-sm text-zinc-400">Loading...</p>
+              ) : overview.employees.length === 0 ? (
+                <p className="text-sm text-zinc-400">No employee records in database for {selectedField}.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {overview.employees.map((emp) => (
+                    <div
+                      key={emp.email}
+                      className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-zinc-800 bg-black p-3.5 text-sm"
+                    >
+                      <div>
+                        <div className="font-semibold">{emp.name}</div>
+                        <div className="text-xs text-zinc-400">
+                          Package: ₹{Number(emp.packageAmount || 0).toLocaleString("en-IN")} · Last Paid:{" "}
+                          {emp.lastPaymentDate || "N/A"} · Status: {emp.currentMonthStatus || "Pending"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handlePayClick("employee", emp)}
+                        className="px-4 py-1.5 rounded-lg bg-yellow-400 text-black font-semibold text-xs hover:bg-yellow-300"
+                      >
+                        Pay
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <h2 className="text-lg font-semibold mb-3">Managers</h2>
+              {overview.managers.length === 0 ? (
+                <p className="text-sm text-zinc-400">No manager records in database.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {overview.managers.map((mgr) => (
+                    <div
+                      key={mgr.email}
+                      className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-zinc-800 bg-black p-3.5 text-sm"
+                    >
+                      <div>
+                        <div className="font-semibold">{mgr.name}</div>
+                        <div className="text-xs text-zinc-400">
+                          Package: ₹{Number(mgr.packageAmount || 0).toLocaleString("en-IN")} · Last Paid:{" "}
+                          {mgr.lastPaymentDate || "N/A"} · Status: {mgr.currentMonthStatus || "Pending"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handlePayClick("manager", mgr)}
+                        className="px-4 py-1.5 rounded-lg bg-yellow-400 text-black font-semibold text-xs hover:bg-yellow-300"
+                      >
+                        Pay
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === "hours" && (
+          <div className="space-y-8">
+            <div>
+              <h1 className="text-2xl font-bold">All Work Hours</h1>
+              <p className="text-sm text-zinc-400">Manager session timings & field-filtered Employee logs</p>
+            </div>
+
+            <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <h2 className="text-lg font-semibold mb-3">Manager Timings</h2>
+              {overview.managers.length === 0 ? (
+                <p className="text-sm text-zinc-400">No manager timing logs yet.</p>
+              ) : (
+                <div className="space-y-2.5 text-sm">
+                  {overview.managers.map((m) => (
+                    <div key={m.email} className="rounded-lg border border-zinc-800 bg-black p-3.5">
+                      <div className="font-semibold">{m.name}</div>
+                      <div className="text-xs text-zinc-400 mt-1">
+                        Registered: {m.registerTime ? new Date(m.registerTime).toLocaleString() : "—"} · Login:{" "}
+                        {m.loginTime ? new Date(m.loginTime).toLocaleString() : "—"} · Back/Logout:{" "}
+                        {m.logoutTime ? new Date(m.logoutTime).toLocaleString() : "—"} · Duration:{" "}
+                        {m.activeMinutes || 0} mins
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h2 className="text-lg font-semibold">Employee Timings</h2>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Search field..."
+                    value={fieldSearch}
+                    onChange={(e) => setFieldSearch(e.target.value)}
+                    className="rounded-lg bg-black border border-zinc-700 px-3 py-1.5 text-sm"
+                  />
+                  <select
+                    value={selectedField}
+                    onChange={(e) => setSelectedField(e.target.value)}
+                    className="rounded-lg bg-black border border-zinc-700 px-3 py-1.5 text-sm text-yellow-300"
+                  >
+                    {filteredFields.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {overview.employees.length === 0 ? (
+                <p className="text-sm text-zinc-400">No employee logs for {selectedField}.</p>
+              ) : (
+                <div className="space-y-2.5 text-sm">
+                  {overview.employees.map((e) => (
+                    <div key={e.email} className="rounded-lg border border-zinc-800 bg-black p-3.5">
+                      <div className="font-semibold">
+                        {e.name} · <span className="text-yellow-300">{e.field}</span>
+                      </div>
+                      <div className="text-xs text-zinc-400 mt-1">
+                        Login: {e.loginTime ? new Date(e.loginTime).toLocaleString() : "—"} · Working Hours:{" "}
+                        {e.workingHours || 0}h · Logout/Back:{" "}
+                        {e.logoutTime ? new Date(e.logoutTime).toLocaleString() : "—"}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === "teams" && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold">Team & Roles</h1>
+              <p className="text-sm text-zinc-400">Active projects, team leads, Git repositories & daily reports</p>
+            </div>
+
+            <form onSubmit={handleAddTeam} className="grid md:grid-cols-2 gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <input
+                required
+                placeholder="Project Name"
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                className="rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <input
+                required
+                placeholder="Team Leader Name"
+                value={teamLead}
+                onChange={(e) => setTeamLead(e.target.value)}
+                className="rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <input
+                placeholder="Git Repository URL"
+                value={gitRepo}
+                onChange={(e) => setGitRepo(e.target.value)}
+                className="rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <input
+                placeholder="Daily Work Report"
+                value={dailyReport}
+                onChange={(e) => setDailyReport(e.target.value)}
+                className="rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <button
+                type="submit"
+                className="md:col-span-2 rounded-lg bg-yellow-400 text-black font-semibold py-2.5 text-sm hover:bg-yellow-300"
+              >
+                Save Project & Team Report
+              </button>
             </form>
-            <div style={s.list}>
-              {members.length === 0 ? (
-                <div style={s.empty}>No team members yet.</div>
+
+            <div className="space-y-3">
+              {teams.length === 0 ? (
+                <p className="text-sm text-zinc-400">No project teams saved yet.</p>
               ) : (
-                members.map((m) => (
-                  <div key={m._id} style={s.item}>
-                    <div>
-                      <div style={s.itemTitle}>{m.name}</div>
-                      <div style={s.itemSub}>{m.email}</div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <span style={s.tag}>{m.role === "Viewer" ? "Employee" : m.role}</span>
-                      {m.email !== user?.email && (
-                        <button onClick={() => removeMember(m._id)} style={s.delBtn}>Remove</button>
-                      )}
-                    </div>
+                teams.map((t, i) => (
+                  <div key={t.id || i} className="rounded-xl border border-zinc-800 bg-zinc-950 p-4 text-sm">
+                    <div className="font-semibold text-yellow-300">{t.project}</div>
+                    <div className="text-xs text-zinc-300 mt-1">Lead: {t.lead} · Repo: {t.gitRepo || "—"}</div>
+                    <div className="text-xs text-zinc-400 mt-1">Report: {t.dailyReport || "—"}</div>
                   </div>
                 ))
               )}
             </div>
-          </section>
+          </div>
         )}
 
-        {tab === "tasks" && (
-          <section>
-            <h1 style={s.h1}>All Tasks</h1>
-            <p style={s.sub}>Poori company ke tasks.</p>
-            <div style={s.list}>
-              {tasks.length === 0 ? (
-                <div style={s.empty}>No tasks yet.</div>
-              ) : (
-                tasks.map((t) => (
-                  <div key={t._id || t.id} style={s.item}>
-                    <div>
-                      <div style={s.itemTitle}>{t.title}</div>
-                      {t.description && <div style={s.itemSub}>{t.description}</div>}
-                    </div>
-                    <span style={s.tag}>{t.status || "Todo"}</span>
-                  </div>
-                ))
-              )}
+        {tab === "recruitment" && (
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold">Recruitment</h1>
+              <p className="text-sm text-zinc-400">Open job roles & required headcount</p>
             </div>
-          </section>
-        )}
 
-        {tab === "time" && (
-          <section>
-            <h1 style={s.h1}>All Work Hours</h1>
-            <p style={s.sub}>Sabhi employees aur managers ke clock-in/clock-out logs.</p>
-            <div style={s.list}>
-              {teamEntries.length === 0 ? (
-                <div style={s.empty}>No work logs yet.</div>
+            <form onSubmit={handleAddJob} className="grid md:grid-cols-4 gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <input
+                required
+                placeholder="Job Title"
+                value={jobTitle}
+                onChange={(e) => setJobTitle(e.target.value)}
+                className="md:col-span-2 rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <select
+                value={jobField}
+                onChange={(e) => setJobField(e.target.value)}
+                className="rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              >
+                {FIELDS.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min={1}
+                value={jobOpenings}
+                onChange={(e) => setJobOpenings(e.target.value)}
+                className="rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <button
+                type="submit"
+                className="md:col-span-4 rounded-lg bg-yellow-400 text-black font-semibold py-2.5 text-sm hover:bg-yellow-300"
+              >
+                Publish Job Opening
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {openRoles.length === 0 ? (
+                <p className="text-sm text-zinc-400">No open job openings in database.</p>
               ) : (
-                teamEntries.map((e) => (
-                  <div key={e._id} style={s.item}>
+                openRoles.map((r) => (
+                  <div key={r.id} className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 p-4 text-sm">
                     <div>
-                      <div style={s.itemTitle}>{e.userName} · {e.note}</div>
-                      <div style={s.itemSub}>{e.userEmail} · {new Date(e.clockIn).toLocaleString()}</div>
+                      <div className="font-semibold">{r.title}</div>
+                      <div className="text-xs text-zinc-400">Field: {r.field} · Status: {r.status || "Open"}</div>
                     </div>
-                    <span style={s.tag}>{e.clockOut ? `${e.durationMinutes} min` : "Live"}</span>
+                    <span className="px-3 py-1 rounded-full bg-yellow-400/15 text-yellow-300 text-xs font-semibold">
+                      {r.openings} Needed
+                    </span>
                   </div>
                 ))
               )}
             </div>
-          </section>
+          </div>
         )}
 
         {tab === "billing" && (
-          <section>
-            <h1 style={s.h1}>Billing &amp; Payments</h1>
-            <p style={s.sub}>Subscription aur invoices (sirf Admin).</p>
-            <div style={s.statsGrid}>
-              <div style={s.statCard}>
-                <div style={s.statLabel}>Current Plan</div>
-                <div style={s.statValue}>{billing?.plan?.name || "Pro Workspace"}</div>
-                <div style={s.itemSub}>₹{billing?.plan?.price || 2499} / month</div>
-              </div>
-              <div style={s.statCard}>
-                <div style={s.statLabel}>Seats Used</div>
-                <div style={s.statValue}>{billing?.usage?.seatsUsed ?? members.length} / {billing?.usage?.seatsLimit ?? 25}</div>
-              </div>
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold">Billing & Payments</h1>
+              <p className="text-sm text-zinc-400">Real Razorpay order & HMAC signature verification</p>
             </div>
-            <div style={{ ...s.card, marginTop: 18 }}>
-              <div style={s.payRow}>
-                {["UPI", "Card", "Net Banking"].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setPayMethod(m)}
-                    style={{
-                      ...s.methodBtn,
-                      borderColor: payMethod === m ? accent : "#2e2e2e",
-                      color: payMethod === m ? accent : "#d4d4d8",
-                    }}
-                  >
-                    {m}
-                  </button>
-                ))}
-                <button onClick={handlePay} disabled={paying} style={{ ...s.btn, backgroundColor: accent }}>
-                  {paying ? "Processing..." : `Pay ₹${billing?.plan?.price || 2499}`}
-                </button>
+
+            <form onSubmit={handleRazorpayCheckout} className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 space-y-4 max-w-xl">
+              <div className="text-sm text-zinc-300">
+                Target: <span className="text-yellow-300 font-semibold">{paymentDraft.recipientName}</span> (
+                {paymentDraft.recipientType})
               </div>
-            </div>
-            <h3 style={s.h3}>Invoices</h3>
-            <div style={s.list}>
-              {(billing?.invoices || []).length === 0 ? (
-                <div style={s.empty}>No invoices yet.</div>
+              <input
+                type="email"
+                placeholder="Recipient Email (optional for subscription)"
+                value={paymentDraft.recipientEmail}
+                onChange={(e) => setPaymentDraft((p) => ({ ...p, recipientEmail: e.target.value }))}
+                className="w-full rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <input
+                type="number"
+                min={1}
+                required
+                value={paymentDraft.amountInInr}
+                onChange={(e) => setPaymentDraft((p) => ({ ...p, amountInInr: e.target.value }))}
+                className="w-full rounded-lg bg-black border border-zinc-800 px-3.5 py-2.5 text-sm"
+              />
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-yellow-400 text-black font-semibold py-3 text-sm hover:bg-yellow-300"
+              >
+                Pay ₹{Number(paymentDraft.amountInInr || 0).toLocaleString("en-IN")} via Razorpay
+              </button>
+            </form>
+
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <h2 className="text-base font-semibold mb-3">Verified Transactions</h2>
+              {history.length === 0 ? (
+                <p className="text-sm text-zinc-400">No verified payments yet.</p>
               ) : (
-                billing.invoices.map((inv) => (
-                  <div key={inv.id} style={s.item}>
-                    <div>
-                      <div style={s.itemTitle}>{inv.id} · {inv.amount}</div>
-                      <div style={s.itemSub}>{inv.date} · {inv.method}</div>
+                <div className="space-y-2 text-xs">
+                  {history.map((tx, i) => (
+                    <div key={tx.paymentId || i} className="flex justify-between rounded-lg bg-black border border-zinc-800 p-3">
+                      <span>{tx.recipientEmail || tx.recipientType} · {tx.paymentId}</span>
+                      <span className="text-emerald-400 font-semibold">₹{tx.amountInInr} ({tx.status})</span>
                     </div>
-                    <span style={{ ...s.tag, color: "#4ade80" }}>{inv.status}</span>
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
             </div>
-          </section>
+          </div>
         )}
       </main>
     </div>
   );
 }
-
-const s = {
-  page: { display: "flex", minHeight: "100vh", backgroundColor: "#000000", color: "#ffffff", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
-  sidebar: { width: 245, backgroundColor: "#0a0a0a", borderRight: "1px solid #222222", padding: 20, display: "flex", flexDirection: "column", justifyContent: "space-between" },
-  brandRow: { display: "flex", alignItems: "center", gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: "50%" },
-  brandName: { fontSize: 17, fontWeight: 700 },
-  portalBadge: { fontSize: 11, color: "#71717a", margin: "4px 0 20px", fontFamily: "ui-monospace, monospace" },
-  nav: { display: "flex", flexDirection: "column", gap: 6 },
-  navBtn: { border: "none", borderRadius: 8, padding: "10px 12px", textAlign: "left", fontSize: 13, fontWeight: 600, cursor: "pointer" },
-  sideFoot: { display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid #222222", paddingTop: 14 },
-  userName: { fontSize: 13, fontWeight: 600 },
-  rolePill: { fontSize: 11, fontWeight: 700 },
-  logoutBtn: { backgroundColor: "#161616", border: "1px solid #2e2e2e", color: "#ffffff", borderRadius: 8, padding: "8px 12px", fontSize: 13, cursor: "pointer" },
-  switchLink: { color: "#a1a1aa", fontSize: 12, textDecoration: "none", textAlign: "center" },
-  main: { flex: 1, padding: 32, maxWidth: 960 },
-  headRow: { display: "flex", justifyContent: "space-between", alignItems: "flex-start" },
-  notice: { backgroundColor: "#111111", border: "1px solid #facc15", borderRadius: 8, padding: "10px 14px", fontSize: 13, marginBottom: 16 },
-  h1: { margin: 0, fontSize: 24, fontWeight: 700 },
-  h3: { margin: "20px 0 10px", fontSize: 15, color: "#e4e4e7" },
-  sub: { margin: "6px 0 18px", fontSize: 13, color: "#a1a1aa" },
-  cardGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 18 },
-  input: { backgroundColor: "#141414", border: "1px solid #2e2e2e", borderRadius: 8, padding: "10px 12px", color: "#ffffff", fontSize: 13, outline: "none" },
-  btn: { border: "none", borderRadius: 8, padding: "10px 16px", color: "#000000", fontWeight: 700, fontSize: 13, cursor: "pointer" },
-  ghostBtn: { backgroundColor: "#141414", border: "1px solid #2e2e2e", color: "#d4d4d8", borderRadius: 8, padding: "8px 12px", fontSize: 12, cursor: "pointer" },
-  list: { display: "flex", flexDirection: "column", gap: 8 },
-  item: { backgroundColor: "#0d0d0d", border: "1px solid #222222", borderRadius: 10, padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 },
-  itemTitle: { fontSize: 14, fontWeight: 600 },
-  itemSub: { fontSize: 12, color: "#71717a", marginTop: 2 },
-  tag: { fontSize: 11, fontWeight: 600, backgroundColor: "#1a1a1a", border: "1px solid #2e2e2e", borderRadius: 999, padding: "4px 10px" },
-  delBtn: { backgroundColor: "transparent", border: "1px solid #3f3f46", color: "#f87171", borderRadius: 6, padding: "4px 10px", fontSize: 12, cursor: "pointer" },
-  empty: { color: "#71717a", fontSize: 13, padding: 14, border: "1px dashed #262626", borderRadius: 10 },
-  statsGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 },
-  statCard: { backgroundColor: "#0d0d0d", border: "1px solid #222222", borderRadius: 12, padding: 18 },
-  statLabel: { fontSize: 12, color: "#71717a" },
-  statValue: { fontSize: 22, fontWeight: 700, margin: "6px 0 4px" },
-  card: { backgroundColor: "#0d0d0d", border: "1px solid #222222", borderRadius: 12, padding: 18 },
-  payRow: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" },
-  methodBtn: { backgroundColor: "#141414", border: "1px solid #2e2e2e", borderRadius: 8, padding: "9px 14px", fontSize: 13, fontWeight: 600, cursor: "pointer" },
-};

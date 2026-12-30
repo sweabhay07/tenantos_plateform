@@ -8,6 +8,9 @@ const taskRoutes = require("./routes/taskRoutes");
 const teamRoutes = require("./routes/teamRoutes");
 const timeRoutes = require("./routes/timeRoutes");
 const billingRoutes = require("./routes/billingRoutes");
+const adminHubRoutes = require("./routes/adminHubRoutes");
+const resolveTenant = require("./middleware/resolveTenant");
+const { verifyToken, requireRole } = require("./middleware/requireAuth");
 const activityRoutes = require("./routes/activityRoutes");
 
 const app = express();
@@ -31,6 +34,7 @@ app.use("/api/tasks", taskRoutes);
 app.use("/api/team", teamRoutes);
 app.use("/api/time", timeRoutes);
 app.use("/api/billing", billingRoutes);
+app.use("/api/admin/hub", resolveTenant, verifyToken, requireRole("admin"), adminHubRoutes);
 app.use("/api/activity", activityRoutes);
 
 connectDB(MONGO_URI)

@@ -24,6 +24,9 @@ const tenantSchema = new mongoose.Schema(
       tagline: { type: String, default: "Sign in to your isolated tenant workspace" },
       logoUrl: { type: String, default: "" },
     },
+    companyPasswordHash: { type: String, default: "" },
+    failedAttempts: { type: Number, default: 0 },
+    lockUntil: { type: Date, default: null },
     isActive: {
       type: Boolean,
       default: true,

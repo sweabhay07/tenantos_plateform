@@ -1,66 +1,50 @@
-import { useEffect, useState } from "react";
+import React, { useState } from "react";
 import CompanyGate from "./pages/auth/CompanyGate";
 import RoleHub from "./pages/auth/RoleHub";
+import RoleAuthPage from "./pages/auth/RoleAuthPage";
 import AdminPortal from "./pages/admin/AdminPortal";
 import ManagerPortal from "./pages/manager/ManagerPortal";
 import EmployeePortal from "./pages/employee/EmployeePortal";
 
-const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:3000").replace(/\/+$/, "");
-
 export default function App() {
-  const [stage, setStage] = useState("loading");
-  const [tenant, setTenant] = useState(null);
-  const [user, setUser] = useState(null);
-
-  const verifySession = async () => {
-    const token = sessionStorage.getItem("tenantos_token");
-    const subdomain = sessionStorage.getItem("tenantos_subdomain");
-    if (!token || !subdomain) return setStage("company");
-
+  const [stage, setStage] = useState("company"); // "company" | "roles" | "auth" | "portal"
+  const [tenant, setTenant] = useState(() => {
+    const sub = sessionStorage.getItem("tenantos_subdomain");
+    return sub ? { subdomain: sub, companyName: sub } : null;
+  });
+  const [selectedRole, setSelectedRole] = useState("admin");
+  const [user, setUser] = useState(() => {
     try {
-      const res = await fetch(`${API_BASE}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}`, "x-tenant-subdomain": subdomain },
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
-      setTenant(data.tenant);
-      setUser(data.user);
-      setStage("portal");
+      return JSON.parse(sessionStorage.getItem("tenantos_user") || "null");
     } catch {
-      sessionStorage.removeItem("tenantos_token");
-      sessionStorage.removeItem("tenantos_subdomain");
-      setUser(null);
-      setStage("company");
+      return null;
     }
-  };
+  });
 
-  useEffect(() => {
-    verifySession();
-  }, []);
-
-  const returnToCompany = () => {
+  function returnToCompany() {
     sessionStorage.removeItem("tenantos_token");
     sessionStorage.removeItem("tenantos_subdomain");
+    sessionStorage.removeItem("tenantos_user");
     setUser(null);
     setTenant(null);
     setStage("company");
-  };
-
-  if (stage === "loading") {
-    return (
-      <div style={{ background: "#000", color: "#a1a1aa", minHeight: "100vh", display: "grid", placeItems: "center" }}>
-        Verifying session...
-      </div>
-    );
   }
 
-  if (stage === "company") {
+  function handleLogout() {
+    sessionStorage.removeItem("tenantos_token");
+    sessionStorage.removeItem("tenantos_user");
+    setUser(null);
+    setStage("roles");
+  }
+
+  if (stage === "company" || !tenant) {
     return (
       <CompanyGate
         onCompanyReady={(t) => {
           setTenant(t);
-          sessionStorage.setItem("tenantos_subdomain", t.subdomain);
+          if (t?.subdomain) {
+            sessionStorage.setItem("tenantos_subdomain", t.subdomain);
+          }
           setStage("roles");
         }}
       />
@@ -70,32 +54,44 @@ export default function App() {
   if (stage === "roles") {
     return (
       <RoleHub
-        tenant={tenant}
-        onReturn={returnToCompany}
-        onAuthenticated={({ token, user: u, tenant: t }) => {
-          sessionStorage.setItem("tenantos_token", token);
-          sessionStorage.setItem("tenantos_subdomain", t.subdomain);
-          setTenant(t);
-          setUser(u);
+        company={tenant}
+        onBackToCompany={returnToCompany}
+        onSelectRole={(roleKey) => {
+          setSelectedRole(roleKey);
+          setStage("auth");
+        }}
+      />
+    );
+  }
+
+  if (stage === "auth") {
+    return (
+      <RoleAuthPage
+        company={tenant}
+        role={selectedRole}
+        onBackToRoleHub={() => setStage("roles")}
+        onExitToCompanyGate={returnToCompany}
+        onAuthenticated={({ user: authUser, role: authRole }) => {
+          const normalizedUser = { ...(authUser || {}), role: authUser?.role || authRole };
+          setUser(normalizedUser);
+          sessionStorage.setItem("tenantos_user", JSON.stringify(normalizedUser));
           setStage("portal");
         }}
       />
     );
   }
 
-  const props = {
+  const portalProps = {
+    company: tenant,
     tenant,
     subdomain: tenant?.subdomain,
     user,
-    onLogout: () => {
-      sessionStorage.removeItem("tenantos_token");
-      setUser(null);
-      setStage("roles");
-    },
+    onLogout: handleLogout,
     onSwitchWorkspace: returnToCompany,
   };
 
-  if (user?.role === "Admin") return <AdminPortal {...props} />;
-  if (user?.role === "Manager") return <ManagerPortal {...props} />;
-  return <EmployeePortal {...props} />;
+  const roleNorm = String(user?.role || selectedRole || "").toLowerCase();
+  if (roleNorm === "admin") return <AdminPortal {...portalProps} />;
+  if (roleNorm === "manager") return <ManagerPortal {...portalProps} />;
+  return <EmployeePortal {...portalProps} />;
 }
